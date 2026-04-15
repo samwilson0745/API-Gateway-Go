@@ -1,0 +1,62 @@
+server:
+  port: 8080
+  read_timeout: 15s
+  write_timeout: 15s
+  shutdown_timeout: 10s
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+
+auth:
+  jwt_secret: "super-secret-key-change-me-in-production-256bit"
+  jwt_issuer: "api-gateway"
+
+rate_limit:
+  enabled: true
+  requests_per_second: 10
+  burst: 20
+
+logging:
+  level: "info"
+
+routes:
+  - path: "/api/users"
+    target: "http://localhost:8081"
+    strip_prefix: true
+    auth_required: true
+    methods: ["GET", "POST", "PUT", "DELETE"]
+    rate_limit:
+      requests_per_second: 5
+      burst: 10
+    circuit_breaker:
+      max_requests: 5
+      interval: "60s"
+      timeout: "30s"
+
+  - path: "/api/products"
+    target: "http://localhost:8082"
+    strip_prefix: true
+    auth_required: false
+    methods: ["GET"]
+    rate_limit:
+      requests_per_second: 20
+      burst: 40
+    circuit_breaker:
+      max_requests: 5
+      interval: "60s"
+      timeout: "30s"
+
+  - path: "/api/orders"
+    target: "http://localhost:8083"
+    strip_prefix: true
+    auth_required: true
+    methods: ["GET", "POST"]
+    rate_limit:
+      requests_per_second: 10
+      burst: 20
+    circuit_breaker:
+      max_requests: 3
+      interval: "30s"
+      timeout: "15s"
