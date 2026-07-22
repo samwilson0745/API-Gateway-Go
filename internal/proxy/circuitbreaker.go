@@ -4,14 +4,53 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/rs/zerolog"
 	"github.com/sony/gobreaker"
 
 	"github.com/sohamdebmajumder/api-gateway/internal/config"
 	"github.com/sohamdebmajumder/api-gateway/internal/middleware"
 )
+
+var (
+	cbStateGaugeOnce sync.Once
+	cbStateGauge     *prometheus.GaugeVec
+)
+
+// circuitBreakerStateGauge returns the shared, lazily-registered gauge that
+// exposes each route's circuit breaker state via /metrics. It's a singleton
+// (like middleware.Metrics) because config hot-reload rebuilds the router —
+// and every route's circuit breaker with it — so a plain promauto call here
+// would try to register the same collector name twice and panic.
+func circuitBreakerStateGauge() *prometheus.GaugeVec {
+	cbStateGaugeOnce.Do(func() {
+		cbStateGauge = promauto.NewGaugeVec(
+			prometheus.GaugeOpts{
+				Name: "gateway_circuit_breaker_state",
+				Help: "Circuit breaker state per route: 0=closed, 1=half-open, 2=open.",
+			},
+			[]string{"route"},
+		)
+	})
+	return cbStateGauge
+}
+
+func stateValue(s gobreaker.State) float64 {
+	switch s {
+	case gobreaker.StateClosed:
+		return 0
+	case gobreaker.StateHalfOpen:
+		return 1
+	case gobreaker.StateOpen:
+		return 2
+	default:
+		return -1
+	}
+}
 
 // CircuitBreaker wraps sony/gobreaker to provide circuit breaker functionality
 // per backend service, preventing cascading failures.
@@ -47,8 +86,12 @@ func NewCircuitBreaker(name string, cfg config.CircuitBreakerConfig, log zerolog
 				Str("from", from.String()).
 				Str("to", to.String()).
 				Msg("circuit breaker state changed")
+
+			circuitBreakerStateGauge().WithLabelValues(name).Set(stateValue(to))
 		},
 	}
+
+	circuitBreakerStateGauge().WithLabelValues(name).Set(stateValue(gobreaker.StateClosed))
 
 	return &CircuitBreaker{
 		breaker: gobreaker.NewCircuitBreaker(settings),
