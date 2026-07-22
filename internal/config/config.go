@@ -2,12 +2,27 @@ package config
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/viper"
 )
+
+var validMethods = map[string]bool{
+	http.MethodGet:     true,
+	http.MethodHead:    true,
+	http.MethodPost:    true,
+	http.MethodPut:     true,
+	http.MethodPatch:   true,
+	http.MethodDelete:  true,
+	http.MethodConnect: true,
+	http.MethodOptions: true,
+	http.MethodTrace:   true,
+}
 
 // GatewayConfig holds the entire gateway configuration.
 type GatewayConfig struct {
@@ -101,6 +116,43 @@ func applyDefaults(cfg *GatewayConfig) {
 	}
 }
 
+// validate checks the config for mistakes that would otherwise fail silently
+// or misroute traffic at request time — e.g. a typo'd HTTP method never
+// matching, or a route with no target proxying nowhere. Failing fast at
+// startup/reload is much easier to diagnose than a route that 404s forever.
+func validate(cfg *GatewayConfig) error {
+	seenPaths := make(map[string]bool, len(cfg.Routes))
+
+	for i, route := range cfg.Routes {
+		if route.Path == "" {
+			return fmt.Errorf("route %d: path must not be empty", i)
+		}
+		if !strings.HasPrefix(route.Path, "/") {
+			return fmt.Errorf("route %d (%s): path must start with /", i, route.Path)
+		}
+		if seenPaths[route.Path] {
+			return fmt.Errorf("route %d (%s): duplicate path", i, route.Path)
+		}
+		seenPaths[route.Path] = true
+
+		if route.Target == "" {
+			return fmt.Errorf("route %d (%s): target must not be empty", i, route.Path)
+		}
+		target, err := url.Parse(route.Target)
+		if err != nil || target.Scheme == "" || target.Host == "" {
+			return fmt.Errorf("route %d (%s): target %q must be an absolute URL", i, route.Path, route.Target)
+		}
+
+		for _, method := range route.Methods {
+			if !validMethods[strings.ToUpper(method)] {
+				return fmt.Errorf("route %d (%s): invalid HTTP method %q", i, route.Path, method)
+			}
+		}
+	}
+
+	return nil
+}
+
 // Load reads the configuration from the given file path and returns a Manager.
 func Load(path string) (*Manager, error) {
 	v := viper.New()
@@ -120,6 +172,10 @@ func Load(path string) (*Manager, error) {
 	}
 
 	applyDefaults(cfg)
+
+	if err := validate(cfg); err != nil {
+		return nil, fmt.Errorf("invalid configuration: %w", err)
+	}
 
 	return &Manager{
 		config: cfg,
@@ -145,6 +201,12 @@ func (m *Manager) WatchChanges(onChange func(cfg *GatewayConfig)) {
 			return
 		}
 		applyDefaults(cfg)
+
+		if err := validate(cfg); err != nil {
+			// Invalid reload — keep serving the last known-good config
+			fmt.Printf("config reload rejected: %v\n", err)
+			return
+		}
 
 		m.mu.Lock()
 		m.config = cfg
