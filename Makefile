@@ -1,4 +1,4 @@
-.PHONY: build run test lint clean docker-up docker-down fmt
+.PHONY: build run test lint clean docker-up docker-down fmt token
 
 GO := /usr/local/go/bin/go
 BINARY := bin/gateway
@@ -39,6 +39,10 @@ docker-up:
 ## docker-down: Stop Docker services
 docker-down:
 	docker-compose down
+
+## token: Generate a test JWT signed with the configured secret/issuer
+token:
+	$(GO) run ./cmd/tokengen -config $(CONFIG) -header
 
 ## mock: Run the mock backend service
 mock:

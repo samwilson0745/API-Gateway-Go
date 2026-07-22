@@ -83,8 +83,8 @@ make run
 ## Default Endpoints
 
 - `GET /health`: gateway health check
-- `GET /ready`: gateway readiness check
-- `GET /metrics`: Prometheus metrics
+- `GET /ready`: gateway readiness check; returns `503` if rate limiting is enabled and Redis is unreachable
+- `GET /metrics`: Prometheus metrics, including per-route circuit breaker state (`gateway_circuit_breaker_state`)
 
 Configured routes in `configs/gateway.yaml`:
 
@@ -114,6 +114,14 @@ curl http://localhost:8080/api/users
 
 That should return `401 Unauthorized`.
 
+Protected route with a generated token:
+
+```bash
+make token
+# copy the printed "Authorization: Bearer <token>" line into your next request
+curl http://localhost:8080/api/users -H "Authorization: Bearer <token>"
+```
+
 ## JWT Notes
 
 The default config uses:
@@ -122,6 +130,15 @@ The default config uses:
 - secret: `super-secret-key-change-me-in-production-256bit`
 
 Protected routes require a valid Bearer token signed with that secret and issuer.
+
+Use `cmd/tokengen` to mint a test token without hand-writing one. It reads the
+secret/issuer from `configs/gateway.yaml` by default, so a generated token
+always matches whatever the gateway is actually configured with:
+
+```bash
+go run ./cmd/tokengen -user-id alice -role admin -ttl 30m
+# or: make token
+```
 
 For real deployments, replace the default secret in `configs/gateway.yaml` or inject it from environment/config management.
 
