@@ -1,8 +1,10 @@
 package router
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -45,7 +47,7 @@ func New(deps Dependencies) (chi.Router, error) {
 
 	// ─── Health & utility endpoints ───────────────────────────────────────
 	r.Get("/health", healthHandler)
-	r.Get("/ready", readyHandler)
+	r.Get("/ready", readyHandler(deps.RedisClient, deps.Config.RateLimit.Enabled))
 	r.Handle("/metrics", promhttp.Handler())
 
 	// ─── Route registration from config ───────────────────────────────────
@@ -128,11 +130,32 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// readyHandler returns a readiness check response.
-func readyHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{
-		"status": "ready",
-	})
+// readyHandler returns a readiness check handler. When rate limiting is
+// enabled, readiness depends on Redis actually being reachable — a gateway
+// that can't reach Redis for rate limiting isn't ready to serve traffic
+// correctly, so this must reflect real dependency health rather than
+// always answering 200.
+func readyHandler(redisClient *redis.Client, rateLimitEnabled bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if rateLimitEnabled && redisClient != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+
+			if err := redisClient.Ping(ctx).Err(); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(map[string]string{
+					"status": "not_ready",
+					"reason": "redis unreachable",
+				})
+				return
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{
+			"status": "ready",
+		})
+	}
 }
