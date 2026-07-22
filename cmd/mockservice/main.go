@@ -26,12 +26,12 @@ func main() {
 	// Echo handler — returns request details as JSON
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		response := map[string]interface{}{
-			"service":    *name,
-			"method":     r.Method,
-			"path":       r.URL.Path,
-			"query":      r.URL.RawQuery,
-			"timestamp":  time.Now().UTC().Format(time.RFC3339),
-			"headers":    flattenHeaders(r.Header),
+			"service":     *name,
+			"method":      r.Method,
+			"path":        r.URL.Path,
+			"query":       r.URL.RawQuery,
+			"timestamp":   time.Now().UTC().Format(time.RFC3339),
+			"headers":     flattenHeaders(r.Header),
 			"remote_addr": r.RemoteAddr,
 		}
 

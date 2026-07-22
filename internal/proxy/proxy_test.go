@@ -18,11 +18,11 @@ func TestProxy_ForwardsHeaders(t *testing.T) {
 	// Create a mock backend that echoes request details
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]interface{}{
-			"method":       r.Method,
-			"path":         r.URL.Path,
-			"query":        r.URL.RawQuery,
-			"x_user_id":    r.Header.Get("X-User-ID"),
-			"x_request_id": r.Header.Get("X-Request-ID"),
+			"method":        r.Method,
+			"path":          r.URL.Path,
+			"query":         r.URL.RawQuery,
+			"x_user_id":     r.Header.Get("X-User-ID"),
+			"x_request_id":  r.Header.Get("X-Request-ID"),
 			"custom_header": r.Header.Get("X-Custom"),
 		}
 		w.Header().Set("Content-Type", "application/json")
