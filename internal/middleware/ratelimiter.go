@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -35,7 +37,7 @@ func (rl *RateLimiterMiddleware) Handler() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := rl.extractKey(r)
 
-			allowed, err := rl.limiter.Allow(r.Context(), key)
+			result, err := rl.limiter.AllowDetailed(r.Context(), key)
 			if err != nil {
 				// If rate limiter fails, log and allow the request (fail-open)
 				rl.log.Error().
@@ -47,7 +49,14 @@ func (rl *RateLimiterMiddleware) Handler() func(http.Handler) http.Handler {
 				return
 			}
 
-			if !allowed {
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(result.Remaining))
+
+			if !result.Allowed {
+				retryAfter := int(time.Until(result.RetryAt).Seconds())
+				if retryAfter < 1 {
+					retryAfter = 1
+				}
+
 				rl.log.Warn().
 					Str("key", key).
 					Str("request_id", GetRequestID(r.Context())).
@@ -55,7 +64,7 @@ func (rl *RateLimiterMiddleware) Handler() func(http.Handler) http.Handler {
 					Msg("rate limit exceeded")
 
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("Retry-After", "1")
+				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 				w.WriteHeader(http.StatusTooManyRequests)
 				json.NewEncoder(w).Encode(map[string]string{
 					"error":   "rate limit exceeded",

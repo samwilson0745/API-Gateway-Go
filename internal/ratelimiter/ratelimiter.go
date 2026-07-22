@@ -13,6 +13,12 @@ type RateLimiter interface {
 	// Allow checks if a request identified by key is allowed.
 	// Returns true if allowed, false if rate limited.
 	Allow(ctx context.Context, key string) (bool, error)
+
+	// AllowDetailed behaves like Allow but also reports the remaining token
+	// count and, when the request is denied, when the caller should retry.
+	// Callers use this to populate accurate rate-limit response headers
+	// instead of guessing.
+	AllowDetailed(ctx context.Context, key string) (*Result, error)
 }
 
 // Result holds detailed rate limit state for response headers.
@@ -91,7 +97,7 @@ return {allowed, remaining}
 func (r *RedisTokenBucket) Allow(ctx context.Context, key string) (bool, error) {
 	fullKey := fmt.Sprintf("%s:%s", r.prefix, key)
 	now := float64(time.Now().UnixMicro()) / 1e6 // microsecond precision as float seconds
-	ttl := int(float64(r.burst)/r.rate) + 10      // TTL = time to refill full bucket + buffer
+	ttl := int(float64(r.burst)/r.rate) + 10     // TTL = time to refill full bucket + buffer
 
 	result, err := tokenBucketScript.Run(ctx, r.client, []string{fullKey}, r.rate, r.burst, now, ttl).Int64Slice()
 	if err != nil {
